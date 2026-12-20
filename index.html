@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Elemental Lane Clash v3</title>
+  <style>
+    :root {
+      --bg: #071312;
+      --panel: #102421;
+      --line: #234740;
+      --text: #f1f5f9;
+      --accent: #38bdf8;
+      --gold: #facc15;
+    }
+    * { box-sizing: border-box; touch-action: manipulation; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top, #12312b, var(--bg));
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      min-height: 100vh;
+      padding: 10px;
+      gap: 8px;
+    }
+    .hud {
+      width: 100%;
+      max-width: 540px;
+      display: grid;
+      grid-template-columns: 1fr auto 1fr;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel);
+      padding: 9px 12px;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      font-size: 13px;
+    }
+    .hud .right { text-align: right; }
+    .hud .center { font-weight: 700; color: var(--gold); }
+    canvas {
+      width: 100%;
+      max-width: 540px;
+      height: 440px;
+      border-radius: 16px;
+      border: 2px solid #2c5e54;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+      display: block;
+    }
+    .controls {
+      width: 100%;
+      max-width: 540px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .row-label {
+      font-size: 12px;
+      color: #cbd5e1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .energy-wrap {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 7px 10px;
+    }
+    .energy-bar-bg {
+      width: 100%;
+      height: 11px;
+      background: #06100f;
+      border-radius: 999px;
+      overflow: hidden;
+      margin-top: 4px;
+    }
+    .energy-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #10b981, #38bdf8);
+    }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    button.card, button.hero-btn, button.socket-btn, button.lane-btn {
+      background: var(--panel);
+      color: var(--text);
+      border: 2px solid var(--line);
+      border-radius: 10px;
+      padding: 7px 5px;
+      cursor: pointer;
+      font-size: 11px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 2px;
+    }
+    button.selected {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+    }
+    button.disabled { opacity: 0.45; }
+    button.lane-btn {
+      background: #0f766e;
+      border-color: #2dd4bf;
+      font-weight: 700;
+      font-size: 13px;
+      padding: 10px 6px;
+    }
+    button.socket-btn {
+      background: #16324f;
+      border-color: #60a5fa;
+      font-weight: 600;
+    }
+    .banner {
+      text-align: center;
+      font-weight: 700;
+      min-height: 20px;
+      color: var(--gold);
+      font-size: 13px;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div>Deine Bollwerke: <span id="playerTowers">3/3</span></div>
+    <div class="center" id="timer">04:00</div>
+    <div class="right">Gegner: <span id="enemyTowers">3/3</span></div>
+  </div>
+
+  <canvas id="game" width="540" height="440"></canvas>
+  <div class="banner" id="banner"></div>
+
+  <div class="controls">
+    <div class="energy-wrap">
+      <div class="row-label">
+        <span>Energie</span>
+        <span id="energyText">6.0 / 10</span>
+      </div>
+      <div class="energy-bar-bg"><div class="energy-bar" id="energyBar"></div></div>
+    </div>
+
+    <div class="row-label">
+      <span>1. Monster wählen &amp; Element-Bahn schicken</span>
+      <span id="selectedInfo">Schlamm-Schmied</span>
+    </div>
+    <div class="grid-4" id="monsterCards"></div>
+    <div class="grid-3">
+      <button class="lane-btn" data-lane="0">Luft (Links)</button>
+      <button class="lane-btn" data-lane="1">Feuer (Mitte)</button>
+      <button class="lane-btn" data-lane="2">Wasser (Rechts)</button>
+    </div>
+
+    <div class="row-label">
+      <span>2. Held wählen &amp; Bollwerk bestücken (⚡3)</span>
+      <span id="heroInfo">Wächter-Wurm</span>
+    </div>
+    <div class="grid-3" id="heroCards"></div>
+    <div class="grid-3">
+      <button class="socket-btn" data-socket="0">Luft-Sockel</button>
+      <button class="socket-btn" data-socket="1">Feuer-Sockel</button>
+      <button class="socket-btn" data-socket="2">Wasser-Sockel</button>
+    </div>
+  </div>
+
+  <script>
+    const LANES = [
+      { id: "air",   name: "Luft",   bgTop: "#16324a", bgBot: "#0f2234", accent: "#7dd3fc", streak: "rgba(186,230,253,0.16)" },
+      { id: "fire",  name: "Feuer",  bgTop: "#3b1815", bgBot: "#24100f", accent: "#fb923c", streak: "rgba(251,146,60,0.16)"  },
+      { id: "water", name: "Wasser", bgTop: "#0e353d", bgBot: "#092127", accent: "#2dd4bf", streak: "rgba(45,212,191,0.16)"  }
+    ];
+
+    const MONSTERS = {
+      smith:   { name: "Schlamm-Schmied", role: "Tank",       cost: 4, hp: 290, dmg: 26, speed: 32, range: 28, cd: 1.0,  color: "#84cc16", siege: false },
+      weasel:  { name: "Funken-Wiesel",   role: "Flanke",     cost: 2, hp: 110, dmg: 24, speed: 72, range: 26, cd: 0.65, color: "#f59e0b", siege: false },
+      spitter: { name: "Sporen-Schleuder",role: "Fernkampf",  cost: 3, hp: 125, dmg: 30, speed: 40, range: 115,cd: 1.15, color: "#c084fc", siege: false },
+      golem:   { name: "Glas-Golem",      role: "Belagerung", cost: 5, hp: 205, dmg: 72, speed: 46, range: 32, cd: 1.35, color: "#22d3ee", siege: true  }
+    };
+
+    const HEROES = {
+      worm: { name: "Wächter-Wurm",  bonus: "Tempo",  color: "#34d399", rateMult: 1.35, dmgMult: 1.1 },
+      fox:  { name: "Prismen-Fuchs", bonus: "Schaden",color: "#fb7185", rateMult: 1.0,  dmgMult: 1.55 },
+      toad: { name: "Asche-Kröte",   bonus: "Splash", color: "#fbbf24", rateMult: 1.15, dmgMult: 1.25 }
+    };
+
+    const TOWER_TYPES = [
+      { id: "bell",  name: "Wind-Glocke",  mode: "pulse", range: 155, cd: 1.8, dmg: 22 },
+      { id: "spark", name: "Glut-Turm",    mode: "chain", range: 170, cd: 1.5, dmg: 26 },
+      { id: "acid",  name: "Gezeiten-Tank",mode: "acid",  range: 150, cd: 2.0, dmg: 20 }
+    ];
+
+    const LANE_X = [90, 270, 450];
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    let state;
+
+    function makeTowers(side) {
+      const y = side === "player" ? 384 : 56;
+      return TOWER_TYPES.map((t, lane) => ({
+        side, lane, x: LANE_X[lane], y,
+        hp: 440, maxHp: 440, cdTimer: 0.6, hero: null,
+        color: LANES[lane].accent,
+        ...t
+      }));
+    }
+
+    function resetGame() {
+      state = {
+        time: 0,
+        timeLeft: 240,
+        energy: 6, maxEnergy: 10,
+        enemyEnergy: 6, enemyTimer: 2.3,
+        selectedMonster: "smith",
+        selectedHero: "worm",
+        playerTowers: makeTowers("player"),
+        enemyTowers: makeTowers("enemy"),
+        units: [],
+        particles: [],
+        effects: [],
+        gameOver: false,
+        lastTs: performance.now()
+      };
+      for (let i = 0; i < 36; i++) {
+        const lane = i % 3;
+        state.particles.push({
+          lane,
+          x: lane * 180 + Math.random() * 180,
+          y: Math.random() * canvas.height,
+          vy: lane === 0 ? -24 : lane === 1 ? -40 : 28,
+          r: 1.5 + Math.random() * 2.5
+        });
+      }
+      document.getElementById("banner").textContent = "";
+      renderUI();
+    }
+
+    function renderUI() {
+      const mWrap = document.getElementById("monsterCards");
+      mWrap.innerHTML = "";
+      Object.entries(MONSTERS).forEach(([k, m]) => {
+        const b = document.createElement("button");
+        b.className = "card" + (state.selectedMonster === k ? " selected" : "") + (state.energy < m.cost ? " disabled" : "");
+        b.innerHTML = `<strong style="color:${m.color}">${m.role}</strong><span>⚡${m.cost}</span>`;
+        b.onclick = () => { state.selectedMonster = k; renderUI(); };
+        mWrap.appendChild(b);
+      });
+      document.getElementById("selectedInfo").textContent = MONSTERS[state.selectedMonster].name;
+
+      const hWrap = document.getElementById("heroCards");
+      hWrap.innerHTML = "";
+      Object.entries(HEROES).forEach(([k, h]) => {
+        const b = document.createElement("button");
+        b.className = "hero-btn" + (state.selectedHero === k ? " selected" : "") + (state.energy < 3 ? " disabled" : "");
+        b.innerHTML = `<strong style="color:${h.color}">${h.name.split("-")[1]}</strong><span>${h.bonus}</span>`;
+        b.onclick = () => { state.selectedHero = k; renderUI(); };
+        hWrap.appendChild(b);
+      });
+      document.getElementById("heroInfo").textContent = HEROES[state.selectedHero].name;
+    }
+
+    function spawnUnit(side, key, lane) {
+      if (state.gameOver) return;
+      const spec = MONSTERS[key];
+      if (side === "player") {
+        if (state.energy < spec.cost) return;
+        state.energy -= spec.cost;
+      } else {
+        if (state.enemyEnergy < spec.cost) return;
+        state.enemyEnergy -= spec.cost;
+      }
+      const tower = (side === "player" ? state.playerTowers : state.enemyTowers)[lane];
+      const startY = side === "player" ? 336 : 104;
+      state.units.push({
+        side, key, lane,
+        x: LANE_X[lane] + (Math.random() - 0.5) * 24,
+        y: tower && tower.hp > 0 ? startY : (side === "player" ? 390 : 50),
+        hp: spec.hp, maxHp: spec.hp,
+        dmg: spec.dmg, speed: spec.speed, range: spec.range,
+        cd: spec.cd, cdTimer: 0, slowTimer: 0, hitFlash: 0, atkAnim: 0,
+        phase: Math.random() * Math.PI * 2,
+        radius: spec.role === "Tank" ? 16 : 12,
+        color: spec.color, siege: spec.siege
+      });
+      renderUI();
+    }
+
+    function socketHero(side, lane, heroKey) {
+      if (state.gameOver) return;
+      const t = (side === "player" ? state.playerTowers : state.enemyTowers)[lane];
+      if (!t || t.hp <= 0) return;
+      if (side === "player") {
+        if (state.energy < 3) return;
+        state.energy -= 3;
+      } else {
+        if (state.enemyEnergy < 3) return;
+        state.enemyEnergy -= 3;
+      }
+      t.hero = heroKey;
+      t.hp = Math.min(t.maxHp, t.hp + 70);
+      state.effects.push({ type: "ring", x: t.x, y: t.y, r: 12, maxR: 56, color: HEROES[heroKey].color, life: 0.45 });
+      renderUI();
+    }
+
+    document.querySelectorAll("button.lane-btn").forEach(btn => {
+      btn.onclick = () => spawnUnit("player", state.selectedMonster, Number(btn.dataset.lane));
+    });
+    document.querySelectorAll("button.socket-btn").forEach(btn => {
+      btn.onclick = () => socketHero("player", Number(btn.dataset.socket), state.selectedHero);
+    });
+
+    canvas.onclick = (e) => {
+      if (state.gameOver) { resetGame(); return; }
+      const rect = canvas.getBoundingClientRect();
+      const x = ((e.clientX - rect.left) / rect.width) * canvas.width;
+      const y = ((e.clientY - rect.top) / rect.height) * canvas.height;
+      const lane = x < 180 ? 0 : x < 360 ? 1 : 2;
+      if (y > 350) socketHero("player", lane, state.selectedHero);
+      else spawnUnit("player", state.selectedMonster, lane);
+    };
+
+    function updateTowers(towers, dt) {
+      for (const t of towers) {
+        if (t.hp <= 0) continue;
+        t.cdTimer = Math.max(0, t.cdTimer - dt);
+        if (t.cdTimer > 0) continue;
+        const hero = t.hero ? HEROES[t.hero] : null;
+        const enemies = state.units.filter(u => u.side !== t.side && Math.hypot(u.x - t.x, u.y - t.y) <= t.range);
+        if (!enemies.length) continue;
+
+        t.cdTimer = t.cd / (hero ? hero.rateMult : 1);
+        const dmg = t.dmg * (hero ? hero.dmgMult : 1);
+
+        if (t.mode === "pulse") {
+          state.effects.push({ type: "ring", x: t.x, y: t.y, r: 16, maxR: t.range, color: t.color, life: 0.35 });
+          for (const e of enemies) { e.hp -= dmg; e.hitFlash = 0.16; e.y += (t.side === "player" ? -18 : 18); }
+        } else if (t.mode === "chain") {
+          const targets = enemies.slice(0, 3);
+          let prev = { x: t.x, y: t.y };
+          for (const e of targets) {
+            e.hp -= dmg; e.hitFlash = 0.16;
+            state.effects.push({ type: "line", x1: prev.x, y1: prev.y, x2: e.x, y2: e.y, color: t.color, life: 0.22 });
+            prev = e;
+          }
+        } else {
+          const main = enemies[0];
+          state.effects.push({ type: "ring", x: main.x, y: main.y, r: 8, maxR: 48, color: t.color, life: 0.4 });
+          for (const e of state.units.filter(u => u.side !== t.side && Math.hypot(u.x - main.x, u.y - main.y) <= 52)) {
+            e.hp -= dmg * 0.85; e.slowTimer = 2.4; e.hitFlash = 0.16;
+          }
+        }
+      }
+    }
+
+    function updateAI(dt) {
+      state.enemyEnergy = Math.min(state.maxEnergy, state.enemyEnergy + dt * 1.25);
+      state.enemyTimer -= dt;
+      if (state.enemyTimer > 0) return;
+      const lane = Math.floor(Math.random() * 3);
+      const tower = state.enemyTowers[lane];
+      if (tower && tower.hp > 0 && !tower.hero && state.enemyEnergy >= 3 && Math.random() < 0.25) {
+        const hk = Object.keys(HEROES);
+        socketHero("enemy", lane, hk[Math.floor(Math.random() * hk.length)]);
+      } else {
+        const mk = Object.keys(MONSTERS).filter(k => MONSTERS[k].cost <= state.enemyEnergy);
+        if (mk.length) spawnUnit("enemy", mk[Math.floor(Math.random() * mk.length)], lane);
+      }
+      state.enemyTimer = 1.6 + Math.random() * 1.4;
+    }
+
+    function update(dt) {
+      if (state.gameOver) return;
+      state.time += dt;
+      state.timeLeft = Math.max(0, state.timeLeft - dt);
+      state.energy = Math.min(state.maxEnergy, state.energy + dt * 1.3);
+
+      for (const p of state.particles) {
+        p.y += p.vy * dt;
+        if (p.y < 0) p.y = canvas.height;
+        if (p.y > canvas.height) p.y = 0;
+      }
+
+      updateAI(dt);
+      updateTowers(state.playerTowers, dt);
+      updateTowers(state.enemyTowers, dt);
+
+      for (const u of state.units) {
+        u.cdTimer = Math.max(0, u.cdTimer - dt);
+        u.slowTimer = Math.max(0, u.slowTimer - dt);
+        u.hitFlash = Math.max(0, u.hitFlash - dt);
+        u.atkAnim = Math.max(0, u.atkAnim - dt);
+        u.phase += dt * (u.slowTimer > 0 ? 4 : 8);
+
+        const enemyTowers = (u.side === "player" ? state.enemyTowers : state.playerTowers).filter(t => t.hp > 0);
+        const laneTower = enemyTowers.find(t => t.lane === u.lane) || enemyTowers[0];
+        const enemies = state.units.filter(o => o.side !== u.side && o.lane === u.lane);
+
+        let targetUnit = null, bestDist = Infinity;
+        if (!u.siege) {
+          for (const o of enemies) {
+            const d = Math.abs(o.y - u.y);
+            if (d < bestDist) { bestDist = d; targetUnit = o; }
+          }
+        }
+
+        if (targetUnit && bestDist <= u.range + targetUnit.radius) {
+          if (u.cdTimer <= 0) { u.cdTimer = u.cd; u.atkAnim = 0.25; targetUnit.hp -= u.dmg; targetUnit.hitFlash = 0.16; }
+        } else if (laneTower && Math.hypot(laneTower.x - u.x, laneTower.y - u.y) <= u.range + 28) {
+          if (u.cdTimer <= 0) { u.cdTimer = u.cd; u.atkAnim = 0.25; laneTower.hp = Math.max(0, laneTower.hp - u.dmg); }
+        } else {
+          const destY = laneTower ? laneTower.y : (u.side === "player" ? 40 : 400);
+          const dir = destY < u.y ? -1 : 1;
+          const speedFactor = u.slowTimer > 0 ? 0.55 : 1;
+          u.y += dir * u.speed * speedFactor * dt;
+          const destX = laneTower ? laneTower.x : LANE_X[u.lane];
+          u.x += (destX - u.x) * 0.8 * dt;
+        }
+      }
+
+      state.units = state.units.filter(u => u.hp > 0);
+
+      for (let i = state.effects.length - 1; i >= 0; i--) {
+        const ef = state.effects[i];
+        ef.life -= dt;
+        if (ef.type === "ring") ef.r += (ef.maxR - ef.r) * Math.min(1, dt * 8);
+        if (ef.life <= 0) state.effects.splice(i, 1);
+      }
+
+      const pAlive = state.playerTowers.filter(t => t.hp > 0).length;
+      const eAlive = state.enemyTowers.filter(t => t.hp > 0).length;
+      document.getElementById("playerTowers").textContent = `${pAlive}/3`;
+      document.getElementById("enemyTowers").textContent = `${eAlive}/3`;
+
+      if (eAlive === 0 || pAlive === 0 || state.timeLeft <= 0) {
+        state.gameOver = true;
+        const b = document.getElementById("banner");
+        if (eAlive === 0 || (state.timeLeft <= 0 && eAlive < pAlive)) b.textContent = "Sieg! Alle Element-Bollwerke gefallen.";
+        else if (pAlive === 0 || (state.timeLeft <= 0 && pAlive < eAlive)) b.textContent = "Niederlage! Deine Bollwerke wurden zerstört.";
+        else b.textContent = "Unentschieden nach Zeitablauf.";
+      }
+    }
+
+    function drawBackground() {
+      LANES.forEach((lane, idx) => {
+        const x = idx * 180;
+        const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
+        grad.addColorStop(0, lane.bgTop);
+        grad.addColorStop(1, lane.bgBot);
+        ctx.fillStyle = grad;
+        ctx.fillRect(x, 0, 180, canvas.height);
+
+        // Element-Muster
+        ctx.strokeStyle = lane.streak;
+        ctx.lineWidth = 2;
+        for (let y = 20; y < canvas.height; y += 54) {
+          const offset = Math.sin(state.time * 1.5 + y * 0.05 + idx) * 10;
+          ctx.beginPath();
+          ctx.moveTo(x + 24 + offset, y);
+          ctx.lineTo(x + 156 + offset, y);
+          ctx.stroke();
+        }
+
+        if (idx > 0) {
+          ctx.strokeStyle = "rgba(15, 23, 42, 0.7)";
+          ctx.lineWidth = 4;
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, canvas.height); ctx.stroke();
+        }
+      });
+
+      for (const p of state.particles) {
+        ctx.fillStyle = LANES[p.lane].accent;
+        ctx.globalAlpha = 0.35;
+        ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    function drawTowers(towers) {
+      for (const t of towers) {
+        if (t.hp <= 0) {
+          ctx.strokeStyle = "#475569";
+          ctx.setLineDash([4, 4]);
+          ctx.strokeRect(t.x - 24, t.y - 20, 48, 40);
+          ctx.setLineDash([]);
+          continue;
+        }
+        // Sockel-Aura
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, 32 + Math.sin(state.time * 3 + t.lane) * 2, 0, Math.PI * 2);
+        ctx.fillStyle = t.hero ? HEROES[t.hero].color + "2b" : t.color + "1c";
+        ctx.fill();
+
+        // Bollwerk-Körper
+        ctx.fillStyle = t.side === "player" ? "#134e4a" : "#7f1d1d";
+        ctx.strokeStyle = t.color;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(t.x - 26, t.y + 20);
+        ctx.lineTo(t.x - 18, t.y - 22);
+        ctx.lineTo(t.x + 18, t.y - 22);
+        ctx.lineTo(t.x + 26, t.y + 20);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        if (t.hero) {
+          ctx.beginPath(); ctx.arc(t.x, t.y - 2, 8, 0, Math.PI * 2);
+          ctx.fillStyle = HEROES[t.hero].color; ctx.fill();
+        }
+
+        const ratio = t.hp / t.maxHp;
+        ctx.fillStyle = "rgba(0,0,0,0.65)";
+        ctx.fillRect(t.x - 26, t.y - 34, 52, 6);
+        ctx.fillStyle = t.side === "player" ? "#4ade80" : "#f87171";
+        ctx.fillRect(t.x - 26, t.y - 34, 52 * ratio, 6);
+      }
+    }
+
+    function drawMonster(u) {
+      const dir = u.side === "player" ? -1 : 1;
+      const bob = Math.sin(u.phase) * 2.5;
+      const lunge = u.atkAnim > 0 ? dir * 7 : 0;
+
+      ctx.save();
+      ctx.translate(u.x, u.y + lunge);
+
+      // Schatten
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.beginPath(); ctx.ellipse(0, u.radius * 0.85, u.radius * 0.9, 5, 0, 0, Math.PI * 2); ctx.fill();
+
+      // Körper je Archetyp
+      ctx.fillStyle = u.hitFlash > 0 ? "#ffffff" : u.color;
+      ctx.strokeStyle = u.side === "player" ? "#ecfdf5" : "#fef2f2";
+      ctx.lineWidth = 2;
+
+      if (u.key === "smith") {
+        // Breiter Tank mit Schultern
+        ctx.beginPath(); ctx.roundRect(-16, -12 + bob, 32, 24, 8); ctx.fill(); ctx.stroke();
+      } else if (u.key === "weasel") {
+        // Schnelles Dreieck / Flanker
+        ctx.beginPath();
+        ctx.moveTo(0, -15 * dir + bob);
+        ctx.lineTo(13, 11 * dir + bob);
+        ctx.lineTo(-13, 11 * dir + bob);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else if (u.key === "spitter") {
+        // Runder Kapuzen-Schütze
+        ctx.beginPath(); ctx.arc(0, bob, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#0f172a"; ctx.beginPath(); ctx.arc(0, dir * 5 + bob, 4, 0, Math.PI * 2); ctx.fill();
+      } else {
+        // Glas-Golem (Kristall-Raute)
+        ctx.beginPath();
+        ctx.moveTo(0, -18 + bob); ctx.lineTo(15, bob); ctx.lineTo(0, 18 + bob); ctx.lineTo(-15, bob);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+
+      // Augen
+      ctx.fillStyle = "#0f172a";
+      ctx.beginPath();
+      ctx.arc(-4.5, -2 + bob, 2.2, 0, Math.PI * 2);
+      ctx.arc(4.5, -2 + bob, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // HP-Balken
+      const ratio = Math.max(0, u.hp / u.maxHp);
+      ctx.fillStyle = "rgba(0,0,0,0.65)";
+      ctx.fillRect(-15, -u.radius - 10, 30, 4.5);
+      ctx.fillStyle = u.side === "player" ? "#4ade80" : "#f87171";
+      ctx.fillRect(-15, -u.radius - 10, 30 * ratio, 4.5);
+
+      ctx.restore();
+    }
+
+    function draw() {
+      drawBackground();
+      drawTowers(state.enemyTowers);
+      drawTowers(state.playerTowers);
+      for (const u of state.units) drawMonster(u);
+
+      for (const ef of state.effects) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ef.life * 2);
+        ctx.strokeStyle = ef.color;
+        ctx.lineWidth = 3;
+        if (ef.type === "ring") { ctx.beginPath(); ctx.arc(ef.x, ef.y, ef.r, 0, Math.PI * 2); ctx.stroke(); }
+        else { ctx.beginPath(); ctx.moveTo(ef.x1, ef.y1); ctx.lineTo(ef.x2, ef.y2); ctx.stroke(); }
+        ctx.restore();
+      }
+
+      const m = Math.floor(state.timeLeft / 60);
+      const s = Math.floor(state.timeLeft % 60).toString().padStart(2, "0");
+      document.getElementById("timer").textContent = `${m}:${s}`;
+      document.getElementById("energyText").textContent = `${state.energy.toFixed(1)} / ${state.maxEnergy}`;
+      document.getElementById("energyBar").style.width = `${(state.energy / state.maxEnergy) * 100}%`;
+      renderUI();
+    }
+
+    function loop(ts) {
+      const dt = Math.min(0.05, (ts - state.lastTs) / 1000);
+      state.lastTs = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    resetGame();
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
